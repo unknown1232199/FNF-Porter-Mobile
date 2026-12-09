@@ -49,10 +49,14 @@ public class Converter {
         }
 
         JSONObject charOpts = Utils.optObj(options, "characters");
-        if (charOpts.optBoolean("assets", false)) {
+        boolean convertCharacterData = charOpts.optBoolean("json", false);
+        boolean copyCharacterSprites = charOpts.optBoolean("assets", false) || convertCharacterData;
+        if (copyCharacterSprites) {
+            // Character JSON references these files; don't generate a custom character that
+            // silently falls back to the base-game sprite because its atlas was unchecked.
             copyCharacterAssets(modRoot, outRoot);
         }
-        if (charOpts.optBoolean("json", false)) {
+        if (convertCharacterData) {
             convertCharacters(modRoot, outRoot, characterMap);
         }
         if (charOpts.optBoolean("icons", false)) {
