@@ -266,12 +266,21 @@ public class Converter {
 
             List<File> audios = FileOps.listAll(song);
             Set<String> names = new HashSet<String>();
-            for (File a : audios) names.add(a.getName());
-            boolean isPsych073 = names.contains("Voices-Opponent.ogg") && names.contains("Voices-Player.ogg");
+            for (File a : audios) {
+                if (a.isFile()) names.add(a.getName().toLowerCase(Locale.US));
+            }
+            boolean isPsych073 = names.contains("voices-opponent.ogg") && names.contains("voices-player.ogg");
 
             JSONObject chart = findChart(charts, unformatted);
+            if (isPsych073 && chart == null) {
+                AppLog.warn(formatted + " has separated Psych 0.7.3 vocals, but no matching converted chart was found; original vocal names will be kept.");
+            }
 
             for (File songFile : audios) {
+                if (!songFile.isFile()) {
+                    AppLog.info("Skipping nested song directory " + songFile.getName() + " (not an audio file).");
+                    continue;
+                }
                 String name = songFile.getName();
                 File destDir = new File(bgSongs, formatted);
 
@@ -289,8 +298,7 @@ public class Converter {
                     } catch (Exception e) {
                         AppLog.error("Could not copy asset " + name, e);
                     }
-                } else if (isPsych073) {
-                    AppLog.warn(formatted + " is a Psych Engine 0.7.3 song with separated vocals. Chart was not found; copying original names.");
+                } else if (isPsych073 && chart == null) {
                     FileOps.folderMake(destDir.getAbsolutePath());
                     FileOps.fileCopy(songFile.getAbsolutePath(), new File(destDir, name).getAbsolutePath());
                 } else if (songOptions.optBoolean("voices", false) || ("Voices.ogg".equals(name) && splitRequested)) {
@@ -317,10 +325,16 @@ public class Converter {
     }
 
     private static JSONObject findChart(List<JSONObject> charts, String songKey) {
+        String wanted = normalizeSongKey(songKey);
         for (JSONObject c : charts) {
-            if (songKey.equals(c.optString("songKey"))) return c;
+            if (wanted.equals(normalizeSongKey(c.optString("songKey", "")))) return c;
         }
         return null;
+    }
+
+    private static String normalizeSongKey(String value) {
+        if (value == null) return "";
+        return value.trim().replace('\\', '/').replace(" ", "-").toLowerCase(Locale.US);
     }
 
     private static void copyTreeOrFiles(File src, File dst) {
