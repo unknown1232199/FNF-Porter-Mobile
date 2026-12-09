@@ -73,6 +73,7 @@ public class Converter {
 
         if (options.optBoolean("stages", false)) convertStages(modRoot, outRoot);
         if (options.optBoolean("images", false)) copyImages(modRoot, outRoot);
+        if (options.optBoolean("scripts", false)) convertScripts(modRoot, outRoot);
 
         AppLog.banner("CONVERSION COMPLETED");
         AppLog.info("Conversion done: Took " + ((System.currentTimeMillis() - runtime) / 1000.0) + "s");
