@@ -74,6 +74,11 @@ public class CharacterConverter {
         String value = rawPath.trim().replace('\\', '/');
         while (value.startsWith("/")) value = value.substring(1);
         if (value.startsWith("images/")) value = value.substring(7);
+        // V-Slice assetPath is an atlas base path, never a PNG/XML/TXT filename.
+        String lowerPath = value.toLowerCase(java.util.Locale.US);
+        if (lowerPath.endsWith(".png") || lowerPath.endsWith(".xml") || lowerPath.endsWith(".txt")) {
+            value = value.substring(0, value.lastIndexOf('.'));
+        }
 
         File parent = characterJson.getParentFile();
         File modRoot = parent == null ? null : parent.getParentFile();
