@@ -16,21 +16,36 @@ public class StageConverter {
     public static JSONObject convert(JSONObject stageJSON, String assetName, JSONArray luaProps) throws Exception {
         JSONObject source = stageJSON == null ? new JSONObject() : stageJSON;
         JSONObject stage = Constants.stageTemplate();
-        stage.put("cameraZoom", source.optDouble("defaultZoom", 1.0));
-        putCharacterPosition(stage, "bf", source.optJSONArray("boyfriend"));
-        putCharacterPosition(stage, "gf", source.optJSONArray("girlfriend"));
-        putCharacterPosition(stage, "dad", source.optJSONArray("opponent"));
+        stage.put("cameraZoom", source.optDouble("defaultZoom", 0.9));
+        // Psych and V-Slice use the same stage coordinate space.
+        putCharacterPosition(stage, "bf", source.optJSONArray("boyfriend"), 770, 100);
+        putCharacterPosition(stage, "gf", source.optJSONArray("girlfriend"), 400, 130);
+        putCharacterPosition(stage, "dad", source.optJSONArray("opponent"), 100, 100);
+        putCameraOffset(stage, "bf", source.optJSONArray("camera_boyfriend"));
+        putCameraOffset(stage, "gf", source.optJSONArray("camera_girlfriend"));
+        putCameraOffset(stage, "dad", source.optJSONArray("camera_opponent"));
+        if (source.optBoolean("hide_girlfriend", false)) {
+            stage.getJSONObject("characters").getJSONObject("gf").put("alpha", 0.0);
+        }
         stage.put("props", luaProps == null ? new JSONArray() : luaProps);
         stage.put("name", Utils.titleCaseDashed(assetName == null ? "stage" : assetName));
         return stage;
     }
 
-    private static void putCharacterPosition(JSONObject stage, String id, JSONArray position) throws Exception {
-        if (position == null || position.length() < 2) return;
+    private static void putCharacterPosition(JSONObject stage, String id, JSONArray position,
+                                             double defaultX, double defaultY) throws Exception {
         JSONArray safe = new JSONArray();
-        safe.put(position.optDouble(0, 0));
-        safe.put(position.optDouble(1, 0));
+        safe.put(position == null ? defaultX : position.optDouble(0, defaultX));
+        safe.put(position == null ? defaultY : position.optDouble(1, defaultY));
         stage.getJSONObject("characters").getJSONObject(id).put("position", safe);
+    }
+
+    private static void putCameraOffset(JSONObject stage, String id, JSONArray offset) throws Exception {
+        if (offset == null) return;
+        JSONArray safe = new JSONArray();
+        safe.put(offset.optDouble(0, 0));
+        safe.put(offset.optDouble(1, 0));
+        stage.getJSONObject("characters").getJSONObject(id).put("cameraOffsets", safe);
     }
 
     public static JSONArray parseStageLua(File luaFile) {
