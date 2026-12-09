@@ -9,15 +9,27 @@ public class WeekConverter {
 
     public static JSONObject convert(JSONObject weekJSON, File modFolder, String weekFilename) throws Exception {
         JSONObject level = Constants.levelTemplate();
-        level.put("name", weekJSON.opt("storyName"));
+        String storyName = weekJSON.optString("storyName", "").trim();
+        if (storyName.isEmpty()) storyName = weekFilename.replaceFirst("(?i)\\.json$", "");
+        level.put("name", storyName);
 
         JSONArray songsOut = new JSONArray();
         JSONArray songsIn = weekJSON.optJSONArray("songs");
         if (songsIn != null) {
             for (int i = 0; i < songsIn.length(); i++) {
                 JSONArray song = songsIn.optJSONArray(i);
-                String name = song != null ? song.optString(0, "") : String.valueOf(songsIn.opt(i));
-                songsOut.put(name.replace(" ", "-").toLowerCase());
+                String name;
+                if (song != null) {
+                    name = song.optString(0, "").trim();
+                } else {
+                    Object entry = songsIn.opt(i);
+                    name = entry instanceof String ? ((String) entry).trim() : "";
+                }
+                if (name.isEmpty() || "null".equalsIgnoreCase(name)) {
+                    AppLog.warn("Skipping empty song entry " + i + " in week " + weekFilename);
+                    continue;
+                }
+                songsOut.put(name.replace(" ", "-").toLowerCase(java.util.Locale.US));
             }
         }
         level.put("songs", songsOut);
@@ -26,7 +38,11 @@ public class WeekConverter {
         JSONArray weekChars = weekJSON.optJSONArray("weekCharacters");
         if (weekChars != null) {
             for (int i = 0; i < weekChars.length(); i++) {
-                String charName = weekChars.optString(i, "");
+                String charName = weekChars.optString(i, "").trim();
+                if (charName.isEmpty() || "null".equalsIgnoreCase(charName)) {
+                    AppLog.warn("Skipping empty weekCharacters entry in " + weekFilename);
+                    continue;
+                }
                 JSONObject def = Constants.defaultProp(charName);
                 if (def != null) {
                     props.put(def);
