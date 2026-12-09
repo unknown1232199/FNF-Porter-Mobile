@@ -41,10 +41,9 @@ public class StageConverter {
     }
 
     private static void putCameraOffset(JSONObject stage, String id, JSONArray offset) throws Exception {
-        if (offset == null) return;
         JSONArray safe = new JSONArray();
-        safe.put(offset.optDouble(0, 0));
-        safe.put(offset.optDouble(1, 0));
+        safe.put(offset == null ? 0 : offset.optDouble(0, 0));
+        safe.put(offset == null ? 0 : offset.optDouble(1, 0));
         stage.getJSONObject("characters").getJSONObject(id).put("cameraOffsets", safe);
     }
 
