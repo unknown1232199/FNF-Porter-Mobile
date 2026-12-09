@@ -20,7 +20,7 @@ public class CharacterConverter {
         character = Constants.characterTemplate();
         AppLog.info("Converting character " + characterName);
 
-        String assetPath = psych.optString("image", "").trim();
+        String assetPath = resolveAssetPath(path, psych.optString("image", "").trim());
         character.put("name", psych.optString("name", characterName));
         character.put("assetPath", assetPath);
         character.put("renderType", "sparrow");
@@ -67,6 +67,35 @@ public class CharacterConverter {
             AppLog.warn("Character " + characterName + " is missing Psych image; current V-Slice data requires assetPath.");
         }
         AppLog.info("Character " + characterName + " conversion complete");
+    }
+
+    private static String resolveAssetPath(File characterJson, String rawPath) {
+        if (rawPath == null || rawPath.trim().isEmpty()) return "";
+        String value = rawPath.trim().replace('\\', '/');
+        while (value.startsWith("/")) value = value.substring(1);
+        if (value.startsWith("images/")) value = value.substring(7);
+
+        File parent = characterJson.getParentFile();
+        File modRoot = parent == null ? null : parent.getParentFile();
+        File images = modRoot == null ? null : new File(modRoot, "images");
+        if (images == null) return value;
+        if (assetPairExists(images, value)) return value;
+        if (value.indexOf('/') < 0 && assetPairExists(images, "characters/" + value)) {
+            AppLog.info("Resolved character asset '" + value + "' as 'characters/" + value + "'.");
+            return "characters/" + value;
+        }
+        return value;
+    }
+
+    private static boolean assetPairExists(File images, String relative) {
+        String base = relative;
+        String lower = base.toLowerCase(java.util.Locale.US);
+        if (lower.endsWith(".png") || lower.endsWith(".xml") || lower.endsWith(".txt")) {
+            base = base.substring(0, base.lastIndexOf('.'));
+        }
+        return new File(images, base + ".png").isFile()
+                || new File(images, base + ".xml").isFile()
+                || new File(images, base + ".txt").isFile();
     }
 
     private static JSONArray pairOrDefault(JSONArray input, double x, double y) throws Exception {
