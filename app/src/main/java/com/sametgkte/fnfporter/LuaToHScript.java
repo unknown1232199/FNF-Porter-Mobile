@@ -20,6 +20,8 @@ public class LuaToHScript {
     private int currentLineNumber = 1;
     private Context context = Context.GENERIC;
     private String sourceId = "";
+    private String classNameId = "";
+    private boolean guardEventId = false;
     private String currentSourceCallback = "";
 
     private static final Map<String, String> CALLBACKS = new HashMap<String, String>();
@@ -74,9 +76,15 @@ public class LuaToHScript {
     }
 
     public String convert(String lua, Context context, String sourceId) {
+        return convert(lua, context, sourceId, sourceId, false);
+    }
+
+    public String convert(String lua, Context context, String sourceId, String classNameId, boolean guardEventId) {
         warnings.clear();
         this.context = context == null ? Context.GENERIC : context;
         this.sourceId = sourceId == null ? "" : sourceId;
+        this.classNameId = classNameId == null ? this.sourceId : classNameId;
+        this.guardEventId = guardEventId;
         currentSourceCallback = "";
         if (this.context == Context.SONG_EVENT) {
             warnings.add("Custom event payloads are engine-specific. The generated ScriptedSongEvent wrapper preserves basic name/value/time access; review each event schema and behavior.");
@@ -226,6 +234,19 @@ public class LuaToHScript {
                 result.add(pad(indent) + "var value1 = data.value == null ? null : data.value.value;");
                 result.add(pad(indent) + "var value2 = data.value == null ? null : data.value.value2;");
                 result.add(pad(indent) + "var strumTime = data.time;");
+                String[] eventParams = e.getValue().params.split(",");
+                String[] eventValues = new String[] { "name", "value1", "value2" };
+                for (int p = 0; p < eventParams.length && p < eventValues.length; p++) {
+                    String alias = eventParams[p].trim();
+                    if (alias.matches("[A-Za-z_][A-Za-z0-9_]*") && !alias.equals(eventValues[p])) {
+                        result.add(pad(indent) + "var " + alias + " = " + eventValues[p] + ";");
+                    }
+                }
+                if (guardEventId) {
+                    String escapedEventId = sourceId.replace("\\", "\\\\").replace("'", "\\'");
+                    result.add(pad(indent) + "if (name != '" + escapedEventId + "') return;");
+                    warnings.add("No explicit event-name comparison was found. The generated handler is restricted to its filename-derived event ID '" + sourceId + "'. Confirm that this is the intended Psych event ID.");
+                }
                 warnings.add("Custom event values are read from the converted V-Slice event payload. Review any Psych-specific APIs or assumptions in this callback.");
             } else if (context == Context.SONG && "onEvent".equals(e.getKey())) {
                 result.add(pad(indent) + "var name = event.eventData.eventKind;");
@@ -337,7 +358,7 @@ public class LuaToHScript {
 
     private String wrapContextClass(String code) {
         if (context != Context.SONG && context != Context.NOTE_KIND && context != Context.SONG_EVENT) return code;
-        String safe = sourceId.replaceAll("[^A-Za-z0-9_]", "_");
+        String safe = classNameId.replaceAll("[^A-Za-z0-9_]", "_");
         if (safe.isEmpty()) safe = "Converted";
         if (Character.isDigit(safe.charAt(0))) safe = "_" + safe;
         String suffix = context == Context.SONG ? "SongScript"
