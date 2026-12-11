@@ -638,7 +638,7 @@ public class Converter {
         List<String> ids = new ArrayList<String>();
         Matcher callback = Pattern.compile("(?is)function\\s+onEvent\\s*\\([^)]*\\)(.*?)(?=\\n\\s*function\\s+[A-Za-z_][A-Za-z0-9_]*\\s*\\(|\\z)").matcher(lua);
         String body = callback.find() ? callback.group(1) : lua;
-        String quoted = "(['\\\"])(.*?)\\\\1";
+        String quoted = "(['\\\"])(.*?)\\1";
         String escapedParam = Pattern.quote(parameter);
         String[] expressions = new String[] {
                 "\\b" + escapedParam + "\\s*==\\s*" + quoted,
