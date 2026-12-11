@@ -18,6 +18,8 @@ import java.security.NoSuchAlgorithmException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Ports a Psych Engine mod folder to official Base Game / Polymod layout.
@@ -466,7 +468,8 @@ public class Converter {
         Map<String, CachedLuaConversion> cache = new HashMap<String, CachedLuaConversion>();
         luaToHxcTree(new File(modRoot, "scripts"), new File(outRoot, "scripts"), n, LuaToHScript.Context.GENERIC, "", cache);
         luaToHxcTree(new File(modRoot, "custom_notetypes"), new File(outRoot, "scripts/notekinds"), n, LuaToHScript.Context.NOTE_KIND, "", cache);
-        luaToHxcTree(new File(modRoot, "custom_events"), new File(outRoot, "scripts/events"), n, LuaToHScript.Context.SONG_EVENT, "", cache);
+        convertCustomEventTree(new File(modRoot, "custom_events"), new File(outRoot, "scripts/events"),
+                n, cache, new HashMap<String, String>(), new HashMap<String, String>());
         File data = new File(modRoot, "data");
         if (data.isDirectory()) {
             for (File song : FileOps.listAll(data)) {
@@ -540,6 +543,122 @@ public class Converter {
                 AppLog.error("  Failed " + f.getName(), e);
             }
         }
+    }
+
+    private static void convertCustomEventTree(File src, File dst, int[] n,
+            Map<String, CachedLuaConversion> cache, Map<String, String> emittedIds,
+            Map<String, String> emittedSources) {
+        if (src == null || !src.exists()) return;
+        File[] kids = src.listFiles();
+        if (kids == null) return;
+        for (File file : kids) {
+            if (file.isDirectory()) {
+                convertCustomEventTree(file, new File(dst, file.getName()), n, cache, emittedIds, emittedSources);
+                continue;
+            }
+            if (!file.getName().toLowerCase(Locale.US).endsWith(".lua")) continue;
+
+            try {
+                String lua = FileOps.readText(file);
+                Matcher callback = Pattern.compile("(?is)function\\s+onEvent\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)").matcher(lua);
+                if (!callback.find()) {
+                    FileOps.folderMake(dst.getAbsolutePath());
+                    String report = "FNF Porter: custom event was not registered\\nSource: " + file.getName()
+                            + "\\nReason: no onEvent callback was found. This file may be a global script or use callbacks that a ScriptedSongEvent cannot dispatch.\\n";
+                    FileOps.writeText(new File(dst, file.getName() + ".conversion-warnings.txt"), report);
+                    AppLog.warn("  " + file.getName() + " skipped: no onEvent callback; not creating an empty event class.");
+                    continue;
+                }
+
+                String parameter = callback.group(1);
+                List<String> eventIds = extractPsychEventIds(lua, parameter);
+                boolean inferredId = eventIds.isEmpty();
+                if (inferredId) {
+                    eventIds.add(file.getName().replaceAll("(?i)\\.lua$", ""));
+                }
+
+                String source = file.getPath();
+                String sourceHash = luaCacheKey(lua, LuaToHScript.Context.SONG_EVENT, "");
+                for (String eventId : eventIds) {
+                    if (eventId == null || eventId.trim().isEmpty()) continue;
+                    String previousHash = emittedIds.get(eventId);
+                    if (previousHash != null) {
+                        if (previousHash.equals(sourceHash)) {
+                            AppLog.info("  " + file.getName() + " -> " + eventId + " (identical event already emitted; skipped duplicate)");
+                        } else {
+                            AppLog.warn("  Event ID '" + eventId + "' is declared by multiple different Lua files. Keeping "
+                                    + emittedSources.get(eventId) + " and skipping " + file.getName()
+                                    + " to avoid two ScriptedSongEvent classes competing for the same ID.");
+                            FileOps.folderMake(dst.getAbsolutePath());
+                            FileOps.writeText(new File(dst, safeEventFileName(eventId) + ".conflict.txt"),
+                                    "Duplicate Psych event ID: " + eventId + "\\nKept: " + emittedSources.get(eventId)
+                                            + "\\nSkipped: " + source + "\\nOnly one ScriptedSongEvent can own this ID safely.\\n");
+                        }
+                        continue;
+                    }
+
+                    String sourceBase = file.getName().replaceAll("(?i)\\.lua$", "");
+                    String classId = eventIds.size() > 1 ? eventId + "_" + sourceBase : eventId;
+                    String cacheKey = luaCacheKey(lua, LuaToHScript.Context.SONG_EVENT, eventId + "|" + classId);
+                    CachedLuaConversion cached = cache.get(cacheKey);
+                    if (cached == null) {
+                        LuaToHScript converter = new LuaToHScript();
+                        String converted = converter.convert(lua, LuaToHScript.Context.SONG_EVENT,
+                                eventId, classId, inferredId);
+                        cached = new CachedLuaConversion(converted, converter.warnings);
+                        cache.put(cacheKey, cached);
+                    }
+                    FileOps.folderMake(dst.getAbsolutePath());
+                    String outName = safeEventFileName(eventId) + ".hxc";
+                    FileOps.writeText(new File(dst, outName), cached.output);
+                    File reportFile = new File(dst, outName + ".conversion-warnings.txt");
+                    if (cached.warnings.isEmpty()) {
+                        if (reportFile.exists()) reportFile.delete();
+                    } else {
+                        StringBuilder report = new StringBuilder("FNF Porter: custom event requires manual review\\n")
+                                .append("Source: ").append(file.getName()).append("\\n")
+                                .append("Event ID: ").append(eventId).append("\\n")
+                                .append("Context: SONG_EVENT / ScriptedSongEvent\\n")
+                                .append("Direction: Psych Lua -> V-Slice HScript (best-effort)\\n\\n");
+                        for (String warning : cached.warnings) report.append("- ").append(warning).append("\\n");
+                        FileOps.writeText(reportFile, report.toString());
+                    }
+                    emittedIds.put(eventId, sourceHash);
+                    emittedSources.put(eventId, source);
+                    AppLog.info("  " + file.getName() + " -> scripts/events/" + outName + " (ID: " + eventId + ")");
+                    n[0]++;
+                }
+            } catch (Exception e) {
+                AppLog.error("  Failed custom event " + file.getName(), e);
+            }
+        }
+    }
+
+    private static List<String> extractPsychEventIds(String lua, String parameter) {
+        List<String> ids = new ArrayList<String>();
+        Matcher callback = Pattern.compile("(?is)function\\s+onEvent\\s*\\([^)]*\\)(.*?)(?=\\n\\s*function\\s+[A-Za-z_][A-Za-z0-9_]*\\s*\\(|\\z)").matcher(lua);
+        String body = callback.find() ? callback.group(1) : lua;
+        String quoted = "(['\\\"])(.*?)\\\\1";
+        String escapedParam = Pattern.quote(parameter);
+        String[] expressions = new String[] {
+                "\\\\b" + escapedParam + "\\\\s*==\\\\s*" + quoted,
+                quoted + "\\\\s*==\\\\s*\\\\b" + escapedParam + "\\\\b",
+                "\\\\b" + escapedParam + "\\\\s*:\\\\s*lower\\\\(\\\\)\\\\s*==\\\\s*" + quoted,
+                "string\\\\.lower\\\\(\\\\s*" + escapedParam + "\\\\s*\\\\)\\\\s*==\\\\s*" + quoted
+        };
+        for (String expression : expressions) {
+            Matcher match = Pattern.compile(expression, Pattern.CASE_INSENSITIVE).matcher(body);
+            while (match.find()) {
+                String value = match.group(match.groupCount());
+                if (value != null && !value.trim().isEmpty() && !ids.contains(value)) ids.add(value);
+            }
+        }
+        return ids;
+    }
+
+    private static String safeEventFileName(String eventId) {
+        String safe = eventId == null ? "CustomEvent" : eventId.replaceAll("[^A-Za-z0-9_-]", "_");
+        return safe.isEmpty() ? "CustomEvent" : safe;
     }
 
     private static void copyImages(File modRoot, File outRoot) {
