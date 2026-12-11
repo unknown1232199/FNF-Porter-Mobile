@@ -27,14 +27,18 @@ public class Converter {
 
     public static void convert(String psychModFolder, String resultFolder, JSONObject options) throws Exception {
         long runtime = System.currentTimeMillis();
+        FileOps.resetCopyFailures();
         AppLog.banner("NEW CONVERSION STARTED");
         AppLog.info(options.toString());
 
         File modRoot = new File(psychModFolder);
         String modFoldername = modRoot.getName();
         File outRoot = new File(resultFolder, modFoldername);
+        if (!FileOps.folderMake(outRoot.getAbsolutePath())) {
+            throw new java.io.IOException("Could not create mod output folder: " + outRoot.getAbsolutePath());
+        }
 
-        AppLog.info("Converting from " + psychModFolder + " to " + resultFolder);
+        AppLog.info("Converting from " + modRoot.getAbsolutePath() + " to " + outRoot.getAbsolutePath());
 
         List<JSONObject> charts = new ArrayList<JSONObject>();
         Map<String, List<String>> characterMap = new HashMap<String, List<String>>();
@@ -82,6 +86,12 @@ public class Converter {
         if (options.optBoolean("images", false)) copyImages(modRoot, outRoot);
         if (options.optBoolean("scripts", false)) convertScripts(modRoot, outRoot);
 
+        int copyFailures = FileOps.getCopyFailureCount();
+        if (copyFailures > 0) {
+            AppLog.error("Conversion incomplete: " + copyFailures
+                    + " file or folder copy operation(s) failed. Check the log and output folder before using this mod.");
+            throw new java.io.IOException("Conversion incomplete: " + copyFailures + " file/folder copy operation(s) failed.");
+        }
         AppLog.banner("CONVERSION COMPLETED");
         AppLog.info("Conversion done: Took " + ((System.currentTimeMillis() - runtime) / 1000.0) + "s");
     }
