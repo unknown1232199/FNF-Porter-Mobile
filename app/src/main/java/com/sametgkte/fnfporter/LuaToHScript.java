@@ -245,7 +245,7 @@ public class LuaToHScript {
                 if (guardEventId) {
                     String escapedEventId = sourceId.replace("\\", "\\\\").replace("'", "\\'");
                     result.add(pad(indent) + "if (name != '" + escapedEventId + "') return;");
-                    warnings.add("No explicit event-name comparison was found. The generated handler is restricted to its filename-derived event ID '" + sourceId + "'. Confirm that this is the intended Psych event ID.");
+                    warnings.add("No explicit event-name comparison was found. The generated handler is restricted to its inferred event ID from the source filename or documentation: '" + sourceId + "'. Confirm that this is the intended Psych event ID.");
                 }
                 warnings.add("Custom event values are read from the converted V-Slice event payload. Review any Psych-specific APIs or assumptions in this callback.");
             } else if (context == Context.SONG && "onEvent".equals(e.getKey())) {
