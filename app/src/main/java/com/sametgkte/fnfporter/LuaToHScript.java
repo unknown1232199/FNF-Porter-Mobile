@@ -238,7 +238,8 @@ public class LuaToHScript {
                 String[] eventValues = new String[] { "name", "value1", "value2" };
                 for (int p = 0; p < eventParams.length && p < eventValues.length; p++) {
                     String alias = eventParams[p].trim();
-                    if (alias.matches("[A-Za-z_][A-Za-z0-9_]*") && !alias.equals(eventValues[p])) {
+                    if (alias.matches("[A-Za-z_][A-Za-z0-9_]*") && !alias.equals(eventValues[p])
+                            && !"data".equals(alias)) {
                         result.add(pad(indent) + "var " + alias + " = " + eventValues[p] + ";");
                     }
                 }
