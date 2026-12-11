@@ -13,6 +13,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
 
@@ -185,7 +188,7 @@ public class Converter {
                 try {
                     CharacterConverter converted = new CharacterConverter(character);
                     converted.save(dst);
-                    String fileBasename = converted.iconID.replace("icon-", "");
+                    String fileBasename = converted.iconID.replace("icon-", "").toLowerCase(Locale.US);
                     if (!characterMap.containsKey(fileBasename)) {
                         characterMap.put(fileBasename, new ArrayList<String>());
                     }
@@ -218,7 +221,7 @@ public class Converter {
                 File dest = new File(dst, filename);
                 FileOps.fileCopy(character.getAbsolutePath(), dest.getAbsolutePath());
 
-                String key = filename.replace("icon-", "").replace(".png", "");
+                String key = filename.replaceFirst("(?i)^icon-", "").replaceFirst("(?i)\\.png$", "").toLowerCase(Locale.US);
                 AppLog.info("Checking if " + key + " is in the characterMap");
                 if (characterMap.containsKey(key)) {
                     try {
@@ -242,6 +245,8 @@ public class Converter {
                     } catch (Exception e) {
                         AppLog.error("Failed to create character " + key + "'s freeplay icon", e);
                     }
+                } else {
+                    AppLog.info("Icon " + filename + " is not referenced by a converted character; copied only, no freeplay icon generated.");
                 }
             } catch (Exception e) {
                 AppLog.error("Could not copy asset " + character.getName(), e);
@@ -272,8 +277,10 @@ public class Converter {
             boolean isPsych073 = names.contains("voices-opponent.ogg") && names.contains("voices-player.ogg");
 
             JSONObject chart = findChart(charts, unformatted);
+            if (chart == null) chart = findSourceChart(modRoot, unformatted);
             if (isPsych073 && chart == null) {
-                AppLog.warn(formatted + " has separated Psych 0.7.3 vocals, but no matching converted chart was found; original vocal names will be kept.");
+                File expected = new File(new File(modRoot, "data"), unformatted);
+                AppLog.warn(formatted + " has separated Psych 0.7.3 vocals, but no usable chart was found. Tried converted chart summary key '" + normalizeSongKey(unformatted) + "' and source folder " + expected.getAbsolutePath() + " (including JSON files inside it); original vocal names will be kept.");
             }
 
             for (File songFile : audios) {
@@ -329,6 +336,33 @@ public class Converter {
         for (JSONObject c : charts) {
             if (wanted.equals(normalizeSongKey(c.optString("songKey", "")))) return c;
         }
+        return null;
+    }
+
+    private static JSONObject findSourceChart(File modRoot, String songKey) {
+        File folder = new File(new File(modRoot, "data"), songKey);
+        AppLog.info("Looking for source chart for '" + songKey + "' in " + folder.getAbsolutePath());
+        if (!folder.isDirectory()) {
+            AppLog.info("Source chart folder not found: " + folder.getAbsolutePath());
+            return null;
+        }
+        for (File file : FileOps.listFiles(folder, ".json")) {
+            AppLog.info("Trying source chart path: " + file.getAbsolutePath());
+            try {
+                JSONObject root = new JSONObject(FileOps.readText(file));
+                JSONObject song = root.optJSONObject("song");
+                if (song == null) continue;
+                JSONObject result = new JSONObject();
+                result.put("songKey", songKey);
+                result.put("player", song.optString("player1", "bf"));
+                result.put("opponent", song.optString("player2", "dad"));
+                AppLog.info("Using source chart " + file.getName() + " for audio vocal assignment (folder key: " + songKey + ").");
+                return result;
+            } catch (Exception e) {
+                AppLog.warn("Could not read candidate source chart " + file.getAbsolutePath() + ": " + e.getMessage());
+            }
+        }
+        AppLog.info("No readable source chart JSON found under " + folder.getAbsolutePath());
         return null;
     }
 
@@ -419,50 +453,76 @@ public class Converter {
     private static void convertScripts(File modRoot, File outRoot) {
         AppLog.info("Converting scripts (Lua -> HScript)...");
         int[] n = new int[]{0};
-        luaToHxcTree(new File(modRoot, "scripts"), new File(outRoot, "scripts"), n, LuaToHScript.Context.GENERIC, "");
-        luaToHxcTree(new File(modRoot, "custom_notetypes"), new File(outRoot, "scripts/notekinds"), n, LuaToHScript.Context.NOTE_KIND, "");
-        luaToHxcTree(new File(modRoot, "custom_events"), new File(outRoot, "scripts/events"), n, LuaToHScript.Context.SONG_EVENT, "");
+        Map<String, CachedLuaConversion> cache = new HashMap<String, CachedLuaConversion>();
+        luaToHxcTree(new File(modRoot, "scripts"), new File(outRoot, "scripts"), n, LuaToHScript.Context.GENERIC, "", cache);
+        luaToHxcTree(new File(modRoot, "custom_notetypes"), new File(outRoot, "scripts/notekinds"), n, LuaToHScript.Context.NOTE_KIND, "", cache);
+        luaToHxcTree(new File(modRoot, "custom_events"), new File(outRoot, "scripts/events"), n, LuaToHScript.Context.SONG_EVENT, "", cache);
         File data = new File(modRoot, "data");
         if (data.isDirectory()) {
             for (File song : FileOps.listAll(data)) {
                 if (!song.isDirectory()) continue;
-                luaToHxcTree(song, new File(outRoot, "scripts/songs/" + song.getName()), n, LuaToHScript.Context.SONG, song.getName());
+                luaToHxcTree(song, new File(outRoot, "scripts/songs/" + song.getName()), n, LuaToHScript.Context.SONG, song.getName(), cache);
             }
         }
         if (n[0] == 0) AppLog.warn("No Lua scripts found");
         else AppLog.info("  " + n[0] + " Lua script(s) converted to .hxc");
     }
 
-    private static void luaToHxcTree(File src, File dst, int[] n, LuaToHScript.Context context, String contextId) {
+    private static class CachedLuaConversion {
+        final String output;
+        final List<String> warnings;
+        CachedLuaConversion(String output, List<String> warnings) {
+            this.output = output;
+            this.warnings = new ArrayList<String>(warnings);
+        }
+    }
+
+    private static String luaCacheKey(String source, LuaToHScript.Context context, String sourceId) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(source.getBytes(StandardCharsets.UTF_8));
+        StringBuilder hex = new StringBuilder();
+        for (byte b : digest) hex.append(String.format(Locale.US, "%02x", b & 0xff));
+        return context.name() + "|" + (sourceId == null ? "" : sourceId) + "|" + hex.toString();
+    }
+
+    private static void luaToHxcTree(File src, File dst, int[] n, LuaToHScript.Context context, String contextId, Map<String, CachedLuaConversion> cache) {
         if (src == null || !src.exists()) return;
         File[] kids = src.listFiles();
         if (kids == null) return;
         for (File f : kids) {
             if (f.isDirectory()) {
-                luaToHxcTree(f, new File(dst, f.getName()), n, context, contextId);
+                luaToHxcTree(f, new File(dst, f.getName()), n, context, contextId, cache);
                 continue;
             }
             if (!f.getName().toLowerCase(Locale.US).endsWith(".lua")) continue;
             try {
                 FileOps.folderMake(dst.getAbsolutePath());
                 String lua = FileOps.readText(f);
-                LuaToHScript conv = new LuaToHScript();
                 String sourceId = contextId;
                 if (sourceId == null || sourceId.length() == 0) {
                     sourceId = f.getName().replaceAll("(?i)\\.lua$", "");
                 }
-                String hx = conv.convert(lua, context, sourceId);
+                String cacheKey = luaCacheKey(lua, context, sourceId);
+                CachedLuaConversion cached = cache.get(cacheKey);
+                if (cached == null) {
+                    LuaToHScript conv = new LuaToHScript();
+                    String converted = conv.convert(lua, context, sourceId);
+                    cached = new CachedLuaConversion(converted, conv.warnings);
+                    cache.put(cacheKey, cached);
+                } else {
+                    AppLog.info("    Reusing cached Lua conversion for identical content: " + f.getName());
+                }
+                String hx = cached.output;
                 String outName = f.getName().replaceAll("(?i)\\.lua$", ".hxc");
                 FileOps.writeText(new File(dst, outName), hx);
                 File staleReport = new File(dst, outName + ".conversion-warnings.txt");
                 if (staleReport.exists()) staleReport.delete();
                 AppLog.info("  " + f.getName() + " -> " + outName);
-                if (conv.warnings.size() > 0) {
-                    AppLog.warn("    " + conv.warnings.size() + " review warning(s); see sidecar report");
+                if (cached.warnings.size() > 0) {
+                    AppLog.warn("    " + cached.warnings.size() + " review warning(s); see sidecar report");
                     StringBuilder report = new StringBuilder("FNF Porter: manual review required\nSource: ")
                             .append(f.getName()).append("\nContext: ").append(context).append(" / ").append(sourceId)
                             .append("\nDirection: Lua -> HScript (best-effort)\n\n");
-                    for (String warning : conv.warnings) report.append("- ").append(warning).append("\n");
+                    for (String warning : cached.warnings) report.append("- ").append(warning).append("\n");
                     FileOps.writeText(new File(dst, outName + ".conversion-warnings.txt"), report.toString());
                 }
                 n[0]++;
