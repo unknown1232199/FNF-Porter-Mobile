@@ -237,13 +237,47 @@ public class MainActivity extends Activity {
                 return new File(root, rel).getAbsolutePath();
             }
             if (type != null && type.length() > 0) {
-                if (rel == null || rel.length() == 0) return "/storage/" + type;
-                return new File("/storage/" + type, rel).getAbsolutePath();
+                // Some document providers return "storage:emulated/0/..." instead
+                // of the normal "primary:..." volume id. Do not prepend /storage
+                // to a path that already contains the storage root.
+                if ("storage".equalsIgnoreCase(type)) {
+                    String storageRelative = rel == null ? "" : rel.replace('\\\\', '/');
+                    while (storageRelative.startsWith("/")) {
+                        storageRelative = storageRelative.substring(1);
+                    }
+                    if (storageRelative.equals("emulated/0") || storageRelative.startsWith("emulated/0/")) {
+                        return new File("/storage", storageRelative).getAbsolutePath();
+                    }
+                    if (storageRelative.length() == 0) return null;
+                    if (storageRelative.startsWith("storage/")) {
+                        storageRelative = storageRelative.substring("storage/".length());
+                    }
+                    return new File("/storage", storageRelative).getAbsolutePath();
+                }
+                if (rel == null || rel.length() == 0) return new File("/storage", type).getAbsolutePath();
+                return new File(new File("/storage", type), rel).getAbsolutePath();
             }
         } catch (Exception e) {
             AppLog.warn("Folder URI could not be resolved: " + uri);
         }
         return null;
+    }
+
+    private String normalizeOutputPath(String path) {
+        if (path == null) return null;
+        String value = path.trim();
+        if (value.length() == 0) return null;
+        // Repair only the exact legacy duplicate caused by storage:emulated/0.
+        while (value.contains("/storage/storage/emulated/0")) {
+            value = value.replace("/storage/storage/emulated/0", "/storage/emulated/0");
+        }
+        if (value.contains("/storage/storage/")) return null;
+        try {
+            return new File(value).getCanonicalPath();
+        } catch (Exception e) {
+            AppLog.warn("Could not normalize output path: " + e.getMessage());
+            return null;
+        }
     }
 
     private void requestStorage() {
@@ -378,21 +412,37 @@ public class MainActivity extends Activity {
                         done(false, "Select both folders.");
                         return;
                     }
+                    String safeOutPath = normalizeOutputPath(outPath);
+                    if (safeOutPath == null) {
+                        AppLog.error("Invalid output path rejected: " + outPath);
+                        done(false, "Invalid output folder path. Select the output folder again.");
+                        return;
+                    }
                     File mod = new File(modPath);
-                    File out = new File(outPath);
+                    File out = new File(safeOutPath);
+                    if (out.exists() && !out.isDirectory()) {
+                        done(false, "Output path exists but is not a folder.");
+                        return;
+                    }
                     if (!mod.exists() || !mod.isDirectory()) {
                         AppLog.error("Mod folder not found: " + modPath);
                         done(false, "Mod folder missing");
                         return;
                     }
-                    if (!out.exists()) {
-                        //noinspection ResultOfMethodCallIgnored
-                        out.mkdirs();
+                    if (!out.exists() && !out.mkdirs() && !out.isDirectory()) {
+                        AppLog.error("Could not create output folder: " + out.getAbsolutePath());
+                        done(false, "Could not create output folder. Check the selected location and permissions.");
+                        return;
+                    }
+                    if (!out.isDirectory() || !out.canWrite()) {
+                        AppLog.error("Output folder is not writable: " + out.getAbsolutePath());
+                        done(false, "Output folder is not writable.");
+                        return;
                     }
                     if (out.exists()) {
-                        AppLog.warn("Folder " + outPath + " already existed before porting, files may have been overwritten.");
+                        AppLog.warn("Folder " + out.getAbsolutePath() + " already existed before porting, files may have been overwritten.");
                     }
-                    prefs.edit().putString("modPath", modPath).putString("outPath", outPath).apply();
+                    prefs.edit().putString("modPath", modPath).putString("outPath", out.getAbsolutePath()).apply();
                     JSONObject options = new JSONObject(optionsJson);
                     if ("v2p".equals(mode)) {
                         ReverseConverter.convert(mod.getAbsolutePath(), out.getAbsolutePath(), options);
