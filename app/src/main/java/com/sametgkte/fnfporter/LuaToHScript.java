@@ -94,6 +94,9 @@ public class LuaToHScript {
         Map<String, Func> functions = new LinkedHashMap<String, Func>();
         List<String> globals = new ArrayList<String>();
         parse(stripLuaComments(lua).split("\\n", -1), functions, globals);
+        if (this.context == Context.SONG_EVENT && !functions.containsKey("onEvent")) {
+            warnings.add("No onEvent callback was found. The generated ScriptedSongEvent class will register, but it will not implement the Psych custom-event behavior.");
+        }
         String converted = build(functions, globals);
         return wrapContextClass(converted);
     }
@@ -220,10 +223,10 @@ public class LuaToHScript {
             int indent = 1;
             if (context == Context.SONG_EVENT && "onEvent".equals(e.getKey())) {
                 result.add(pad(indent) + "var name = data.eventKind;");
-                result.add(pad(indent) + "var value1 = data.value;");
-                result.add(pad(indent) + "var value2 = null; // TODO: V-Slice has no generic second event value.");
+                result.add(pad(indent) + "var value1 = data.value == null ? null : data.value.value;");
+                result.add(pad(indent) + "var value2 = data.value == null ? null : data.value.value2;");
                 result.add(pad(indent) + "var strumTime = data.time;");
-                warnings.add("Psych onEvent value1/value2 are not a direct match for V-Slice SongEventData.value; value2 is preserved as null and requires event-specific adaptation.");
+                warnings.add("Custom event values are read from the converted V-Slice event payload. Review any Psych-specific APIs or assumptions in this callback.");
             } else if (context == Context.SONG && "onEvent".equals(e.getKey())) {
                 result.add(pad(indent) + "var name = event.eventData.eventKind;");
                 result.add(pad(indent) + "var value1 = event.eventData.value;");
