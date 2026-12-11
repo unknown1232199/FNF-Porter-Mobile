@@ -137,13 +137,14 @@ public class LuaToHScript {
             if (fm.find()) {
                 if (inFn && name.length() > 0) save(functions, name, params, body);
                 name = fm.group(1);
+                String targetCallback = CALLBACKS.containsKey(name) ? CALLBACKS.get(name) : name;
                 if ((context == Context.SONG || context == Context.NOTE_KIND)
-                        && ("opponentNoteHit".equals(name) || "onUpdatePost".equals(name) || "onKeyPress".equals(name)
-                        || "onKeyRelease".equals(name) || "onGhostTap".equals(name) || "onMoveCamera".equals(name)
-                        || "onCountdownStarted".equals(name))) {
-                    warnings.add("line " + (i + 1) + ": Psych callback '" + name + "' has no direct V-Slice callback equivalent; retained as a non-dispatched method.");
+                        && !isContextOverride(targetCallback)) {
+                    warnings.add("line " + (i + 1) + ": Psych callback '" + name
+                            + "' has no verified dispatch in this V-Slice script context; retained as a non-dispatched method.");
                 } else if (name.startsWith("on") && !CALLBACKS.containsKey(name)) {
-                    warnings.add("line " + (i + 1) + ": callback '" + name + "' is not in the known V-Slice callback map; generated method may not be invoked.");
+                    warnings.add("line " + (i + 1) + ": callback '" + name
+                            + "' is not in the known callback map; generated method may not be invoked.");
                 }
                 params = fm.group(2).trim();
                 body = new ArrayList<String>();
@@ -366,7 +367,10 @@ public class LuaToHScript {
             }
         }
         if (line.startsWith("--")) return null;
-        if ("return Function_Stop".equals(line)) return "event.cancel();";
+        if ("return Function_Stop".equals(line)) {
+            warnings.add("line " + currentLineNumber + ": Psych Function_Stop was not translated. V-Slice cancellation is event-type-specific; manual adaptation is required.");
+            return "// TODO: Psych Function_Stop requires a verified, cancelable V-Slice event.";
+        }
         Matcher m;
         m = Pattern.compile("^startVideo\\(\\s*\"([^\"]+)\"\\s*\\)$").matcher(line);
         if (m.find()) return "VideoCutscene.play(Paths.videos('" + m.group(1) + "'));";
