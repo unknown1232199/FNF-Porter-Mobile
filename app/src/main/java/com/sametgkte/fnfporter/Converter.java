@@ -573,11 +573,13 @@ public class Converter {
                 String parameter = callback.group(1);
                 List<String> eventIds = extractPsychEventIds(lua, parameter);
                 boolean inferredId = eventIds.isEmpty();
-                if (inferredId) {
+                if (inferredId) eventIds.addAll(extractDocumentedPsychEventIds(file, lua));
+                if (eventIds.isEmpty()) {
                     eventIds.add(file.getName().replaceAll("(?i)\\.lua$", ""));
                 }
 
                 String source = file.getPath();
+                String sourceBase = file.getName().replaceAll("(?i)\\.lua$", "");
                 String sourceHash = luaCacheKey(lua, LuaToHScript.Context.SONG_EVENT, "");
                 for (String eventId : eventIds) {
                     if (eventId == null || eventId.trim().isEmpty()) continue;
@@ -585,19 +587,23 @@ public class Converter {
                     if (previousHash != null) {
                         if (previousHash.equals(sourceHash)) {
                             AppLog.info("  " + file.getName() + " -> " + eventId + " (identical event already emitted; skipped duplicate)");
-                        } else {
+                            continue;
+                        }
+                        String previousSource = emittedSources.get(eventId);
+                        String previousBase = previousSource == null ? "" : new File(previousSource).getName().replaceAll("(?i)\\.lua$", "");
+                        boolean preferCurrent = sourceBase.equalsIgnoreCase(eventId) && !previousBase.equalsIgnoreCase(eventId);
+                        if (!preferCurrent) {
                             AppLog.warn("  Event ID '" + eventId + "' is declared by multiple different Lua files. Keeping "
-                                    + emittedSources.get(eventId) + " and skipping " + file.getName()
+                                    + previousSource + " and skipping " + file.getName()
                                     + " to avoid two ScriptedSongEvent classes competing for the same ID.");
                             FileOps.folderMake(dst.getAbsolutePath());
                             FileOps.writeText(new File(dst, safeEventFileName(eventId) + ".conflict.txt"),
-                                    "Duplicate Psych event ID: " + eventId + "\\nKept: " + emittedSources.get(eventId)
+                                    "Duplicate Psych event ID: " + eventId + "\\nKept: " + previousSource
                                             + "\\nSkipped: " + source + "\\nOnly one ScriptedSongEvent can own this ID safely.\\n");
+                            continue;
                         }
-                        continue;
+                        AppLog.warn("  Replacing alternate custom-event copy for '" + eventId + "' with the canonical filename " + file.getName() + ".");
                     }
-
-                    String sourceBase = file.getName().replaceAll("(?i)\\.lua$", "");
                     String classId = eventIds.size() > 1 ? eventId + "_" + sourceBase : eventId;
                     String cacheKey = luaCacheKey(lua, LuaToHScript.Context.SONG_EVENT, eventId + "|" + classId);
                     CachedLuaConversion cached = cache.get(cacheKey);
@@ -651,6 +657,29 @@ public class Converter {
             while (match.find()) {
                 String value = match.group(match.groupCount());
                 if (value != null && !value.trim().isEmpty() && !ids.contains(value)) ids.add(value);
+            }
+        }
+        return ids;
+    }
+
+    private static List<String> extractDocumentedPsychEventIds(File luaFile, String lua) {
+        List<String> ids = new ArrayList<String>();
+        String[] sources = new String[] { lua };
+        String txtName = luaFile.getName().replaceAll("(?i)\\.lua$", ".txt");
+        File description = new File(luaFile.getParentFile(), txtName);
+        if (description.isFile()) {
+            try {
+                sources = new String[] { lua, FileOps.readText(description) };
+            } catch (Exception e) {
+                AppLog.warn("Could not read custom-event description " + description.getName());
+            }
+        }
+        Pattern documented = Pattern.compile("(?im)^\\s*(?:--\\s*)?(?:event\\s+name|event)\\s*:\\s*([^\\r\\n]+)");
+        for (String source : sources) {
+            Matcher match = documented.matcher(source);
+            while (match.find()) {
+                String value = match.group(1).trim();
+                if (!value.isEmpty() && !ids.contains(value)) ids.add(value);
             }
         }
         return ids;
