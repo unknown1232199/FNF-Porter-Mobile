@@ -24,6 +24,7 @@ public class LuaToHScript {
 
     private static final Map<String, String> CALLBACKS = new HashMap<String, String>();
     private static final Map<String, String> PARAMS = new HashMap<String, String>();
+    private static final Set<String> PSYCH_CALLBACKS = new HashSet<String>();
 
     static {
         String[] same = {
@@ -52,6 +53,15 @@ public class LuaToHScript {
         PARAMS.put("onKeyRelease", "key:Int");
         PARAMS.put("onGhostTap", "key:Int");
         PARAMS.put("onMoveCamera", "focus:String");
+
+        String[] psychCallbacks = {
+                "onCreate", "onCreatePost", "onUpdate", "onUpdatePost", "onBeatHit", "onStepHit",
+                "onSectionHit", "onSongStart", "onEndSong", "onCountdownTick", "onEvent",
+                "noteMiss", "goodNoteHit", "opponentNoteHit", "onKeyPress", "onKeyRelease",
+                "onGhostTap", "onMoveCamera", "onGameOver", "onPause", "onResume", "onDestroy",
+                "onStartCountdown", "onSpawnNote", "noteMissPress"
+        };
+        for (String callback : psychCallbacks) PSYCH_CALLBACKS.add(callback);
     }
 
     private static class Func {
@@ -137,14 +147,15 @@ public class LuaToHScript {
             if (fm.find()) {
                 if (inFn && name.length() > 0) save(functions, name, params, body);
                 name = fm.group(1);
-                String targetCallback = CALLBACKS.containsKey(name) ? CALLBACKS.get(name) : name;
+                String targetCallback = targetCallback(name);
                 if ((context == Context.SONG || context == Context.NOTE_KIND)
-                        && !isContextOverride(targetCallback)) {
+                        && PSYCH_CALLBACKS.contains(name) && !isContextOverride(targetCallback)) {
                     warnings.add("line " + (i + 1) + ": Psych callback '" + name
-                            + "' has no verified dispatch in this V-Slice script context; retained as a non-dispatched method.");
-                } else if (name.startsWith("on") && !CALLBACKS.containsKey(name)) {
+                            + "' has no verified dispatch in the " + context
+                            + " context; retained under its original name as a non-dispatched method.");
+                } else if (name.startsWith("on") && !PSYCH_CALLBACKS.contains(name) && !CALLBACKS.containsKey(name)) {
                     warnings.add("line " + (i + 1) + ": callback '" + name
-                            + "' is not in the known callback map; generated method may not be invoked.");
+                            + "' is not a verified Psych callback; generated method may not be invoked.");
                 }
                 params = fm.group(2).trim();
                 body = new ArrayList<String>();
@@ -198,8 +209,7 @@ public class LuaToHScript {
         if (anyG) result.add("");
         for (Map.Entry<String, Func> e : functions.entrySet()) {
             currentSourceCallback = e.getKey();
-            String hs = context == Context.SONG_EVENT && "onEvent".equals(e.getKey())
-                    ? "handleEvent" : (CALLBACKS.containsKey(e.getKey()) ? CALLBACKS.get(e.getKey()) : e.getKey());
+            String hs = targetCallback(e.getKey());
             String params = context == Context.GENERIC
                     ? (PARAMS.containsKey(hs) ? PARAMS.get(hs) : e.getValue().params)
                     : (context == Context.SONG_EVENT && "onEvent".equals(e.getKey())
@@ -210,9 +220,16 @@ public class LuaToHScript {
             int indent = 1;
             if (context == Context.SONG_EVENT && "onEvent".equals(e.getKey())) {
                 result.add(pad(indent) + "var name = data.eventKind;");
-                result.add(pad(indent) + "var value1 = data.getDynamic('value');");
-                result.add(pad(indent) + "var value2 = data.getDynamic('value2');");
+                result.add(pad(indent) + "var value1 = data.value;");
+                result.add(pad(indent) + "var value2 = null; // TODO: V-Slice has no generic second event value.");
                 result.add(pad(indent) + "var strumTime = data.time;");
+                warnings.add("Psych onEvent value1/value2 are not a direct match for V-Slice SongEventData.value; value2 is preserved as null and requires event-specific adaptation.");
+            } else if (context == Context.SONG && "onEvent".equals(e.getKey())) {
+                result.add(pad(indent) + "var name = event.eventData.eventKind;");
+                result.add(pad(indent) + "var value1 = event.eventData.value;");
+                result.add(pad(indent) + "var value2 = null; // TODO: V-Slice has no generic second event value.");
+                result.add(pad(indent) + "var strumTime = event.eventData.time;");
+                warnings.add("Psych onEvent value1/value2 are not a direct match for V-Slice SongEventData.value; value2 is preserved as null and requires event-specific adaptation.");
             }
             for (String raw : e.getValue().body) {
                 String stripped = stripLineInfo(raw).trim();
@@ -264,11 +281,33 @@ public class LuaToHScript {
         return join(result);
     }
 
+    private String targetCallback(String sourceName) {
+        if (context == Context.SONG_EVENT && "onEvent".equals(sourceName)) return "handleEvent";
+        String mapped = CALLBACKS.containsKey(sourceName) ? CALLBACKS.get(sourceName) : sourceName;
+        if (context == Context.SONG || context == Context.NOTE_KIND) {
+            return isContextOverride(mapped) ? mapped : sourceName;
+        }
+        return mapped;
+    }
+
     private boolean isContextOverride(String callback) {
-        if ("handleEvent".equals(callback)) return context == Context.SONG_EVENT;
-        String[] supported = {"onCreate", "onDestroy", "onUpdate", "onBeatHit", "onStepHit", "onSongStart",
-                "onSongEnd", "onGameOver", "onPause", "onResume", "onNoteIncoming", "onNoteHit", "onNoteMiss",
-                "onNoteGhostMiss", "onSongEvent", "onCountdownStart", "onCountdownStep", "onCountdownEnd"};
+        if (context == Context.SONG_EVENT) return "handleEvent".equals(callback);
+        String[] supported;
+        if (context == Context.SONG) {
+            supported = new String[] {
+                    "onCreate", "onDestroy", "onUpdate", "onBeatHit", "onStepHit", "onSongStart",
+                    "onSongEnd", "onGameOver", "onPause", "onResume", "onNoteIncoming", "onNoteHit",
+                    "onNoteMiss", "onNoteHoldDrop", "onNoteGhostMiss", "onSongEvent",
+                    "onCountdownStart", "onCountdownStep", "onCountdownEnd", "onScriptEvent"
+            };
+        } else if (context == Context.NOTE_KIND) {
+            supported = new String[] {
+                    "onCreate", "onDestroy", "onUpdate", "onNoteIncoming", "onNoteHit",
+                    "onNoteMiss", "onNoteHoldDrop", "onScriptEvent"
+            };
+        } else {
+            return false;
+        }
         for (String name : supported) if (name.equals(callback)) return true;
         return false;
     }
@@ -349,7 +388,7 @@ public class LuaToHScript {
     }
 
     private String convertLine(String line) {
-        if (context == Context.SONG && "onUpdate".equals(currentSourceCallback)) {
+        if ((context == Context.SONG || context == Context.NOTE_KIND) && "onUpdate".equals(currentSourceCallback)) {
             line = replaceIdentifier(line, "elapsed", "event.elapsed");
         }
         if (context == Context.NOTE_KIND || context == Context.SONG) {
@@ -367,9 +406,12 @@ public class LuaToHScript {
             }
         }
         if (line.startsWith("--")) return null;
-        if ("return Function_Stop".equals(line)) {
-            warnings.add("line " + currentLineNumber + ": Psych Function_Stop was not translated. V-Slice cancellation is event-type-specific; manual adaptation is required.");
-            return "// TODO: Psych Function_Stop requires a verified, cancelable V-Slice event.";
+        Matcher stopMatcher = Pattern.compile("^return\\s+(Function_Stop(?:Lua|HScript|All)?)\\s*;?$").matcher(line);
+        if (stopMatcher.find()) {
+            String sentinel = stopMatcher.group(1);
+            warnings.add("line " + currentLineNumber + ": Psych " + sentinel
+                    + " was not translated. Its script-dispatch semantics are not equivalent to generic V-Slice event cancellation; manual adaptation is required.");
+            return "// TODO: " + sentinel + " requires a verified, context-specific adaptation.";
         }
         Matcher m;
         m = Pattern.compile("^startVideo\\(\\s*\"([^\"]+)\"\\s*\\)$").matcher(line);
