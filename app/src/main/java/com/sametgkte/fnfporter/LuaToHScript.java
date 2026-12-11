@@ -159,7 +159,11 @@ public class LuaToHScript {
                 if (inFn && name.length() > 0) save(functions, name, params, body);
                 name = fm.group(1);
                 String targetCallback = targetCallback(name);
-                if ((context == Context.SONG || context == Context.NOTE_KIND)
+                if (context == Context.SONG_EVENT && !"onEvent".equals(name)
+                        && PSYCH_CALLBACKS.contains(name)) {
+                    warnings.add("line " + (i + 1) + ": Psych callback '" + name
+                            + "' is not dispatched by V-Slice ScriptedSongEvent. Its method is retained, but its setup/update logic will not run automatically.");
+                } else if ((context == Context.SONG || context == Context.NOTE_KIND)
                         && PSYCH_CALLBACKS.contains(name) && !isContextOverride(targetCallback)) {
                     warnings.add("line " + (i + 1) + ": Psych callback '" + name
                             + "' has no verified dispatch in the " + context
