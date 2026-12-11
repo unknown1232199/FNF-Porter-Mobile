@@ -144,10 +144,14 @@ public class ChartConverter {
                 double time = event.optDouble(0, 0);
                 JSONArray inner = event.optJSONArray(1);
                 if (inner == null || inner.length() == 0) continue;
-                JSONArray first = inner.optJSONArray(0);
-                if (first == null) continue;
-                String eventType = first.optString(0, "");
-                appendTypedEvent(dest, time, eventType, first.optString(1, ""), first.optString(2, ""), new HashSet<String>());
+                Set<String> existing = new HashSet<String>();
+                for (int j = 0; j < inner.length(); j++) {
+                    JSONArray stacked = inner.optJSONArray(j);
+                    if (stacked == null) continue;
+                    String eventType = stacked.optString(0, "");
+                    appendTypedEvent(dest, time, eventType, stacked.optString(1, ""),
+                            stacked.optString(2, ""), existing);
+                }
             }
             AppLog.info("Events conversion for " + songName + " complete!");
         } catch (Exception e) {
