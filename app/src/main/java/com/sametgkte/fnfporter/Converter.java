@@ -615,7 +615,7 @@ public class Converter {
                         cache.put(cacheKey, cached);
                     }
                     FileOps.folderMake(dst.getAbsolutePath());
-                    String outName = safeEventFileName(eventId) + ".hxc";
+                    String outName = safeEventFileName(classId) + ".hxc";
                     FileOps.writeText(new File(dst, outName), cached.output);
                     File reportFile = new File(dst, outName + ".conversion-warnings.txt");
                     if (cached.warnings.isEmpty()) {
