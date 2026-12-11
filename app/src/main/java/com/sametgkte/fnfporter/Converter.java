@@ -641,10 +641,10 @@ public class Converter {
         String quoted = "(['\\\"])(.*?)\\\\1";
         String escapedParam = Pattern.quote(parameter);
         String[] expressions = new String[] {
-                "\\\\b" + escapedParam + "\\\\s*==\\\\s*" + quoted,
-                quoted + "\\\\s*==\\\\s*\\\\b" + escapedParam + "\\\\b",
-                "\\\\b" + escapedParam + "\\\\s*:\\\\s*lower\\\\(\\\\)\\\\s*==\\\\s*" + quoted,
-                "string\\\\.lower\\\\(\\\\s*" + escapedParam + "\\\\s*\\\\)\\\\s*==\\\\s*" + quoted
+                "\\b" + escapedParam + "\\s*==\\s*" + quoted,
+                quoted + "\\s*==\\s*\\b" + escapedParam + "\\b",
+                "\\b" + escapedParam + "\\s*:\\s*lower\\(\\)\\s*==\\s*" + quoted,
+                "string\\.lower\\(\\s*" + escapedParam + "\\s*\\)\\s*==\\s*" + quoted
         };
         for (String expression : expressions) {
             Matcher match = Pattern.compile(expression, Pattern.CASE_INSENSITIVE).matcher(body);
