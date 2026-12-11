@@ -14,30 +14,50 @@ public class FileOps {
     // JSON and scripts are fully materialized in memory by org.json/regex converters.
     // Reject pathological text inputs before an Android low-memory crash; binary assets use streaming copy.
     private static final long MAX_TEXT_FILE_BYTES = 32L * 1024L * 1024L;
+    private static int copyFailureCount = 0;
+
+    public static synchronized void resetCopyFailures() {
+        copyFailureCount = 0;
+    }
+
+    public static synchronized int getCopyFailureCount() {
+        return copyFailureCount;
+    }
+
+    private static synchronized void recordCopyFailure() {
+        copyFailureCount++;
+    }
 
     public static boolean folderMake(String folderPath) {
         File f = new File(folderPath);
         if (f.exists()) {
             if (f.isDirectory()) return true;
             AppLog.error("Cannot create directory; a file already exists at " + folderPath);
+            recordCopyFailure();
             return false;
         }
         boolean ok = f.mkdirs();
-        if (!ok) AppLog.error("Could not create folder: " + folderPath);
-        return ok || f.exists();
+        if (!ok && !f.isDirectory()) {
+            AppLog.error("Could not create folder: " + folderPath);
+            recordCopyFailure();
+            return false;
+        }
+        return f.isDirectory();
     }
 
     public static boolean fileCopy(String source, String destination) {
         File src = new File(source);
-        if (!src.exists()) {
-            AppLog.warn("Path " + source + " doesn't exist.");
+        if (!src.exists() || !src.isFile()) {
+            AppLog.warn("Source file does not exist or is not a file: " + source);
+            recordCopyFailure();
             return false;
         }
         File dst = new File(destination);
         File parent = dst.getParentFile();
-        if (parent != null && !parent.exists()) {
-            //noinspection ResultOfMethodCallIgnored
-            parent.mkdirs();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
+            AppLog.error("Could not create destination folder: " + parent.getAbsolutePath());
+            recordCopyFailure();
+            return false;
         }
         try (FileInputStream in = new FileInputStream(src);
              FileOutputStream out = new FileOutputStream(dst)) {
@@ -48,7 +68,8 @@ public class FileOps {
             }
             return true;
         } catch (Exception e) {
-            AppLog.error("Something went wrong copying " + source, e);
+            AppLog.error("Something went wrong copying " + source + " to " + destination, e);
+            recordCopyFailure();
             return false;
         }
     }
@@ -58,6 +79,7 @@ public class FileOps {
         File dst = new File(destination);
         if (!src.exists()) {
             AppLog.warn("Path " + source + " does not exist.");
+            recordCopyFailure();
             return false;
         }
         // Merge into an existing output tree and overwrite matching files. This makes
@@ -67,8 +89,9 @@ public class FileOps {
 
     private static boolean copyRecursive(File src, File dst) {
         if (src.isDirectory()) {
-            if (!dst.exists() && !dst.mkdirs()) {
+            if (!dst.exists() && !dst.mkdirs() && !dst.isDirectory()) {
                 AppLog.error("Failed to create " + dst);
+                recordCopyFailure();
                 return false;
             }
             File[] kids = src.listFiles();
