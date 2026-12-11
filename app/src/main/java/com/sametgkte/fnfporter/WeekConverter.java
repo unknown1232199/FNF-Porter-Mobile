@@ -40,7 +40,7 @@ public class WeekConverter {
             for (int i = 0; i < weekChars.length(); i++) {
                 String charName = weekChars.optString(i, "").trim();
                 if (charName.isEmpty() || "null".equalsIgnoreCase(charName)) {
-                    AppLog.warn("Skipping empty weekCharacters entry in " + weekFilename);
+                    AppLog.info("Empty weekCharacters slot " + i + " in " + weekFilename + " is intentional/unused; preserving the slot by skipping prop generation.");
                     continue;
                 }
                 JSONObject def = Constants.defaultProp(charName);
