@@ -241,7 +241,7 @@ public class MainActivity extends Activity {
                 // of the normal "primary:..." volume id. Do not prepend /storage
                 // to a path that already contains the storage root.
                 if ("storage".equalsIgnoreCase(type)) {
-                    String storageRelative = rel == null ? "" : rel.replace('\\\\', '/');
+                    String storageRelative = rel == null ? "" : rel.replace('\\', '/');
                     while (storageRelative.startsWith("/")) {
                         storageRelative = storageRelative.substring(1);
                     }
