@@ -51,7 +51,7 @@ public class WeekConverter {
                 AppLog.info("Opening " + charName + ".json");
                 File jsonFile = new File(modFolder, Constants.FILE_LOCS.get("WEEKCHARACTERJSON")[0] + charName + ".json");
                 if (!jsonFile.exists()) {
-                    AppLog.error("Could not open " + charName + ".json");
+                    AppLog.warn("Week prop '" + charName + "' is referenced by " + weekFilename + " but its JSON is missing at " + jsonFile.getAbsolutePath() + "; skipping this prop.");
                     continue;
                 }
                 try {
