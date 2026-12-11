@@ -214,8 +214,8 @@ public class Converter {
             AppLog.info("Copying asset " + character.getName());
             try {
                 String filename = character.getName();
-                if (!filename.startsWith("icon-")) {
-                    AppLog.warn("Invalid icon name being renamed from '" + filename + "' to 'icon-" + filename + "'!");
+                if (!filename.toLowerCase(Locale.US).startsWith("icon-")) {
+                    AppLog.info("Icon file has no icon- prefix; normalizing copied name from '" + filename + "' to 'icon-" + filename + "'.");
                     filename = "icon-" + filename;
                 }
                 File dest = new File(dst, filename);
